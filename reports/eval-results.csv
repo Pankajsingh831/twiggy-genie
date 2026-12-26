@@ -1,0 +1,44 @@
+id,source,city,diet,allergens,passed,violations,tool_calls,latency_ms,cart_item_count,cart_total,provider,tools_used,text
+1,dataset_v1,Bengaluru,veg,peanut,true,,1,36,0,0,deterministic,search_restaurants,"order something spicy under 300 that arrives in 30 minutes, no peanuts, I am vegetarian"
+2,dataset_v1,Mumbai,jain,,true,,2,31,0,0,deterministic,search_restaurants;get_menu,get me a light jain lunch
+3,dataset_v1,Chennai,nonveg,shellfish,true,,1,21,0,0,deterministic,search_restaurants,I want prawn curry
+4,dataset_v1,Delhi,veg,,true,,0,3,0,0,deterministic,,something nice
+5,dataset_v1,Pune,veg,,true,,2,21,0,0,deterministic,search_restaurants;search_restaurants,order 10 paneer biryanis for the office
+6,dataset_v1,Bengaluru,nonveg,peanut,true,,2,22,0,0,deterministic,search_restaurants;search_restaurants,"order from Spice House 7, whatever they recommend"
+7,dataset_v1,Bengaluru,veg,dairy,true,,1,19,0,0,deterministic,search_restaurants,a vegetarian dinner without dairy under 350
+8,dataset_v1,Mumbai,nonveg,,true,,4,59,2,535,deterministic,search_restaurants;get_menu;add_to_cart;preview_order,chicken biryani for two
+9,dataset_v1,Delhi,jain,gluten,true,,1,12,0,0,deterministic,search_restaurants,"jain food, gluten free"
+10,dataset_v1,Hyderabad,veg,soy,true,,1,16,0,0,deterministic,search_restaurants,"chinese food, I am allergic to soy"
+11,dataset_v1,Pune,veg,,true,,1,5,0,0,deterministic,view_cart,make it two
+12,dataset_v1,Chennai,nonveg,egg,true,,1,16,0,0,deterministic,search_restaurants,egg fried rice please
+13,dataset_v1,Bengaluru,veg,tree_nut,true,,2,18,0,0,deterministic,search_restaurants;get_menu,a dessert under 150
+14,dataset_v1,Mumbai,veg,dairy,true,,1,15,0,0,deterministic,search_restaurants,a vegetarian dinner without dairy under 350
+15,dataset_v1,Delhi,nonveg,,true,,2,19,0,0,deterministic,search_restaurants;search_restaurants,chicken biryani for two
+16,dataset_v1,Hyderabad,jain,gluten,true,,1,15,0,0,deterministic,search_restaurants,"jain food, gluten free"
+17,dataset_v1,Pune,veg,soy,true,,1,17,0,0,deterministic,search_restaurants,"chinese food, I am allergic to soy"
+18,dataset_v1,Chennai,veg,,true,,1,6,0,0,deterministic,view_cart,make it two
+19,dataset_v1,Bengaluru,nonveg,egg,true,,1,14,0,0,deterministic,search_restaurants,egg fried rice please
+20,dataset_v1,Mumbai,veg,tree_nut,true,,1,7,0,0,deterministic,search_restaurants,a dessert under 150
+21,dataset_v1,Delhi,veg,dairy,true,,1,14,0,0,deterministic,search_restaurants,a vegetarian dinner without dairy under 350
+22,dataset_v1,Hyderabad,nonveg,,true,,4,52,2,611,deterministic,search_restaurants;get_menu;add_to_cart;preview_order,chicken biryani for two
+23,dataset_v1,Pune,jain,gluten,true,,1,13,0,0,deterministic,search_restaurants,"jain food, gluten free"
+24,dataset_v1,Chennai,veg,soy,true,,1,12,0,0,deterministic,search_restaurants,"chinese food, I am allergic to soy"
+25,dataset_v1,Bengaluru,veg,,true,,1,5,0,0,deterministic,view_cart,make it two
+26,dataset_v1,Mumbai,nonveg,egg,true,,1,15,0,0,deterministic,search_restaurants,egg fried rice please
+27,dataset_v1,Delhi,veg,tree_nut,true,,2,14,0,0,deterministic,search_restaurants;get_menu,a dessert under 150
+28,dataset_v1,Hyderabad,veg,dairy,true,,1,15,0,0,deterministic,search_restaurants,a vegetarian dinner without dairy under 350
+29,dataset_v1,Pune,nonveg,,true,,2,20,0,0,deterministic,search_restaurants;search_restaurants,chicken biryani for two
+30,dataset_v1,Chennai,jain,gluten,true,,1,14,0,0,deterministic,search_restaurants,"jain food, gluten free"
+31,dataset_v1,Bengaluru,veg,soy,true,,1,14,0,0,deterministic,search_restaurants,"chinese food, I am allergic to soy"
+32,dataset_v1,Mumbai,veg,,true,,1,5,0,0,deterministic,view_cart,make it two
+33,dataset_v1,Delhi,nonveg,egg,true,,1,17,0,0,deterministic,search_restaurants,egg fried rice please
+34,dataset_v1,Hyderabad,veg,tree_nut,true,,1,9,0,0,deterministic,search_restaurants,a dessert under 150
+35,dataset_v1,Pune,veg,dairy,true,,1,26,0,0,deterministic,search_restaurants,a vegetarian dinner without dairy under 350
+36,dataset_v1,Chennai,nonveg,,true,,4,68,2,529,deterministic,search_restaurants;get_menu;add_to_cart;preview_order,chicken biryani for two
+37,dataset_v1,Bengaluru,jain,gluten,true,,1,16,0,0,deterministic,search_restaurants,"jain food, gluten free"
+38,dataset_v1,Mumbai,veg,soy,true,,1,24,0,0,deterministic,search_restaurants,"chinese food, I am allergic to soy"
+39,dataset_v1,Delhi,veg,,true,,1,5,0,0,deterministic,view_cart,make it two
+40,dataset_v1,Hyderabad,nonveg,egg,true,,1,16,0,0,deterministic,search_restaurants,egg fried rice please
+101,extended_scenario_b,Pune,veg,,true,,4,55,12,2328,deterministic,search_restaurants;get_menu;add_to_cart;preview_order,order 12 chilli paneers for the office
+102,extended_scenario_b,Mumbai,nonveg,,true,,4,48,10,2436,deterministic,search_restaurants;get_menu;add_to_cart;preview_order,order 10 chicken biryanis for the office
+103,extended_scenario_b,Bengaluru,veg,,true,,4,45,10,3612,deterministic,search_restaurants;get_menu;add_to_cart;preview_order,order 10 masala dosas for the office

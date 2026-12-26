@@ -1,0 +1,47 @@
+# Dependencies
+node_modules/
+**/node_modules/
+
+# Build output
+dist/
+build/
+coverage/
+*.tsbuildinfo
+
+# Environment & secrets (keep .env.example tracked)
+.env
+.env.*
+!.env.example
+
+# Keys & certificates
+*.pem
+*.key
+*.p12
+*.pfx
+
+# Logs & temp files
+*.log
+logs/
+tmp/
+*.tmp
+
+# Local databases
+*.sqlite
+*.sqlite3
+*.db
+
+# OS & IDE files
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+
+# Test & Playwright artifacts
+playwright-report/
+test-results/
+reports/playwright/
+
+# Release archives (preserved locally, never committed)
+release/*.zip
+release/*.tar
+release/*.tar.gz

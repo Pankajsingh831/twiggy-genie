@@ -1,0 +1,75 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: twiggy
+          POSTGRES_PASSWORD: twiggy_ci_password
+          POSTGRES_DB: twiggy
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd="pg_isready -U twiggy -d twiggy"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=10
+
+      redis:
+        image: redis:7.4-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd="redis-cli ping"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=10
+
+    env:
+      DATABASE_URL: postgresql://twiggy:twiggy_ci_password@localhost:5432/twiggy
+      REDIS_URL: redis://127.0.0.1:6379
+      TOKEN_PEPPER: ci-only-random-pepper-value-minimum-32-characters
+      EVAL_PROVIDER: deterministic
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Build
+        run: npm run build
+
+      - name: Run migrations & idempotent import
+        run: |
+          npm run db:import
+          npm run db:import
+
+      - name: Run automated tests
+        run: npm test
+
+      - name: Run deterministic evaluation
+        run: npm run eval
+
+      - name: Validate production Docker image build
+        run: docker build -t twiggy-genie:ci .

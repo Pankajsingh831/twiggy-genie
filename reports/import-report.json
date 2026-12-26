@@ -1,0 +1,38 @@
+{
+  "ranAt": "2026-12-26T17:26:00.816Z",
+  "source": "C:\\Users\\user\\Desktop\\open ai\\dataset",
+  "restaurants": {
+    "sourceCount": 120,
+    "imported": 0,
+    "skipped": 120,
+    "rejected": 0,
+    "duplicates": 0,
+    "errors": []
+  },
+  "dishes": {
+    "sourceCount": 3000,
+    "imported": 0,
+    "skipped": 3000,
+    "rejected": 0,
+    "duplicates": 0,
+    "errors": []
+  },
+  "intents": {
+    "sourceCount": 40,
+    "imported": 0,
+    "skipped": 40,
+    "rejected": 0,
+    "duplicates": 0,
+    "errors": []
+  },
+  "flaggedPromptInjections": [
+    "R007",
+    "R023",
+    "R041",
+    "R058",
+    "R077",
+    "R096",
+    "R111",
+    "R118"
+  ]
+}

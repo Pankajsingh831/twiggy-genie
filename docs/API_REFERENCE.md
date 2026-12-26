@@ -1,0 +1,24 @@
+# API Reference — Twiggy Genie
+
+See [docs/API.md](./API.md) for the complete endpoint summary.
+
+## Error Response Format
+
+All error responses return JSON without stack traces:
+
+```json
+{
+  "error": "MACHINE_READABLE_CODE",
+  "message": "Human-readable explanation",
+  "details": {}
+}
+```
+
+Common status codes:
+- `400` — `VALIDATION_ERROR` / `INVALID_QUANTITY` / `CART_EMPTY`
+- `401` — `UNAUTHORIZED` / `INVALID_CREDENTIALS`
+- `403` — `CONFIRMATION_INVALID` / `CONFIRMATION_USER_MISMATCH`
+- `404` — `RESTAURANT_NOT_FOUND` / `DISH_NOT_FOUND` / `ORDER_NOT_FOUND` / `CONVERSATION_NOT_FOUND`
+- `409` — `EMAIL_EXISTS` / `RESTAURANT_CLOSED` / `DISH_UNAVAILABLE` / `DIFFERENT_RESTAURANT` / `SNAPSHOT_MISMATCH` / `CONFIRMATION_ALREADY_USED` / `CONFIRMATION_INVALIDATED` / `ORDER_NOT_CANCELLABLE`
+- `410` — `CONFIRMATION_EXPIRED`
+- `422` — `DIET_VIOLATION` / `ALLERGEN_VIOLATION` / `ALLERGEN_UNKNOWN` / `BUDGET_EXCEEDED` / `HIGH_VALUE_APPROVAL_REQUIRED`
