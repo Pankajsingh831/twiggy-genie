@@ -147,6 +147,3 @@ npx @modelcontextprotocol/inspector
 - **Guides:** [API.md](./docs/API.md) · [MCP.md](./docs/MCP.md) · [DATABASE.md](./docs/DATABASE.md) · [ENVIRONMENT_VARIABLES.md](./docs/ENVIRONMENT_VARIABLES.md) · [DESIGN_SYSTEM.md](./docs/DESIGN_SYSTEM.md) · [TESTING_STRATEGY.md](./docs/TESTING_STRATEGY.md) · [EVALUATION.md](./docs/EVALUATION.md)
 - **Operations & Security:** [SECURITY.md](./docs/SECURITY.md) · [OBSERVABILITY.md](./docs/OBSERVABILITY.md) · [ALERTING_RUNBOOK.md](./docs/ALERTING_RUNBOOK.md) · [DEPLOYMENT.md](./docs/DEPLOYMENT.md) · [ROLLBACK_STRATEGY.md](./docs/ROLLBACK_STRATEGY.md) · [DISASTER_RECOVERY.md](./docs/DISASTER_RECOVERY.md) · [PRODUCTION_INFRASTRUCTURE.md](./docs/PRODUCTION_INFRASTRUCTURE.md) · [INFRASTRUCTURE_RECOMMENDATIONS.md](./docs/INFRASTRUCTURE_RECOMMENDATIONS.md) · [PERFORMANCE_BENCHMARK.md](./docs/PERFORMANCE_BENCHMARK.md)
 
-## License
-
-Private repository — add an explicit license file before public distribution.
