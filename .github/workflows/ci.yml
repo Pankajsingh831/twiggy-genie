@@ -37,6 +37,7 @@ jobs:
     env:
       DATABASE_URL: postgresql://twiggy:twiggy_ci_password@localhost:5432/twiggy
       REDIS_URL: redis://127.0.0.1:6379
+      REDIS_AUTH_URL: redis://:s3cr3t_test_pass@127.0.0.1:6389
       TOKEN_PEPPER: ci-only-random-pepper-value-minimum-32-characters
       EVAL_PROVIDER: deterministic
 
@@ -65,8 +66,24 @@ jobs:
           npm run db:import
           npm run db:import
 
+      - name: Start password-protected Redis for AUTH tests
+        run: |
+          docker run -d --name redis-auth -p 6389:6379 redis:7.4-alpine redis-server --requirepass s3cr3t_test_pass
+          for i in $(seq 1 20); do
+            if docker exec redis-auth redis-cli -a s3cr3t_test_pass --no-auth-warning ping | grep -q PONG; then
+              exit 0
+            fi
+            sleep 0.5
+          done
+          echo "redis-auth failed to become ready" >&2
+          exit 1
+
       - name: Run automated tests
         run: npm test
+
+      - name: Stop password-protected Redis
+        if: always()
+        run: docker rm -f redis-auth || true
 
       - name: Run deterministic evaluation
         run: npm run eval

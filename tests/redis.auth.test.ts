@@ -3,7 +3,9 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { RedisClient } from "../packages/database/src/index.js";
 
 const AUTH_REDIS_URL = process.env.REDIS_AUTH_URL ?? "redis://:s3cr3t_test_pass@127.0.0.1:6389";
-const BAD_AUTH_REDIS_URL = "redis://:wrong_password_value@127.0.0.1:6389";
+const badAuthUrl = new URL(AUTH_REDIS_URL);
+badAuthUrl.password = "wrong_password_value";
+const BAD_AUTH_REDIS_URL = badAuthUrl.toString();
 const NO_AUTH_REDIS_URL = process.env.REDIS_URL ?? "redis://127.0.0.1:6379";
 
 describe("API-SEC-01 — Redis AUTH protocol handling", () => {

@@ -247,8 +247,10 @@ describe("API-SEC-03 — Distributed Redis Rate Limiting & Login Protection", ()
   });
 
   it("fails closed (503) on Redis AUTH failure and recovers when Redis becomes available", async () => {
+    const authUrl = new URL(process.env.REDIS_AUTH_URL ?? "redis://:s3cr3t_test_pass@127.0.0.1:6389");
+    authUrl.password = "wrong_password_for_limiter";
     const badAuthRedis = new RedisClient({
-      url: "redis://:wrong_password_for_limiter@127.0.0.1:6389",
+      url: authUrl.toString(),
       timeoutMs: 1000,
     });
     const badAuthApi = await startServer(createApiApp(pool, undefined, { redis: badAuthRedis }));
