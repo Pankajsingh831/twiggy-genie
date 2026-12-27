@@ -1,5 +1,5 @@
 import { readFileSync, writeFileSync, mkdirSync } from "node:fs";
-import { resolve } from "node:path";
+import { basename, isAbsolute, posix, relative, resolve, win32 } from "node:path";
 import type pg from "pg";
 import {
   dishSchema,
@@ -27,6 +27,44 @@ export interface DatasetImportReport {
   flaggedPromptInjections: string[];
 }
 
+export function toPortableSourcePath(datasetDir: string, repoRoot = REPO_ROOT): string {
+  if (win32.isAbsolute(datasetDir)) {
+    if (win32.isAbsolute(repoRoot)) {
+      const rel = win32.relative(win32.resolve(repoRoot), win32.resolve(datasetDir));
+      if (rel === "") {
+        return ".";
+      }
+      if (!rel.startsWith("..") && !win32.isAbsolute(rel)) {
+        return rel.replaceAll("\\", "/");
+      }
+    }
+    return win32.basename(datasetDir) || "dataset";
+  }
+
+  if (posix.isAbsolute(datasetDir)) {
+    if (posix.isAbsolute(repoRoot)) {
+      const rel = posix.relative(posix.resolve(repoRoot), posix.resolve(datasetDir));
+      if (rel === "") {
+        return ".";
+      }
+      if (!rel.startsWith("..") && !posix.isAbsolute(rel)) {
+        return rel;
+      }
+    }
+    return posix.basename(datasetDir) || "dataset";
+  }
+
+  const resolved = resolve(repoRoot, datasetDir);
+  const rel = relative(resolve(repoRoot), resolved);
+  if (rel === "") {
+    return ".";
+  }
+  if (!rel.startsWith("..") && !isAbsolute(rel)) {
+    return rel.replaceAll("\\", "/");
+  }
+  return basename(resolved) || "dataset";
+}
+
 function readJsonArray(filePath: string): unknown[] {
   const parsed: unknown = JSON.parse(readFileSync(filePath, "utf8"));
   if (!Array.isArray(parsed)) {
@@ -45,7 +83,7 @@ export async function importDataset(
 
   const report: DatasetImportReport = {
     ranAt: new Date().toISOString(),
-    source: datasetDir,
+    source: toPortableSourcePath(datasetDir),
     restaurants: { sourceCount: rawRestaurants.length, imported: 0, skipped: 0, rejected: 0, duplicates: 0, errors: [] },
     dishes: { sourceCount: rawDishes.length, imported: 0, skipped: 0, rejected: 0, duplicates: 0, errors: [] },
     intents: { sourceCount: rawIntents.length, imported: 0, skipped: 0, rejected: 0, duplicates: 0, errors: [] },

@@ -15,8 +15,8 @@ tests in the current stage fail.
 
 **Tasks** - Create a fresh repository after the brief unlocks. -
 Initialize npm workspaces and TypeScript. - Add linting, formatting,
-type checking, test runner, and `.env.example`. - Create
-`PROJECT_STATUS.md`. - Create package boundaries and shared
+type checking, test runner, and `.env.example`. - Track status and
+release gates in `CHANGELOG.md` and `docs/FINAL_RELEASE_AUDIT.md`. - Create package boundaries and shared
 configuration. - Add Docker Compose for local PostgreSQL.
 
 **Deliverables** - Monorepo skeleton. - Root scripts. - Development

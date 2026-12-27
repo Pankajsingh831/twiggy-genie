@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID, timingSafeEqual } from "node:crypto";
 import { existsSync } from "node:fs";
 import { resolve } from "node:path";
 import express, { type Request, type Response, type NextFunction } from "express";
@@ -14,6 +14,7 @@ import {
   getMenuInputSchema,
   logEvent,
   loginInputSchema,
+  parseTrustProxy,
   placeOrderInputSchema,
   previewOrderInputSchema,
   searchRestaurantsInputSchema,
@@ -27,17 +28,20 @@ import {
   CartService,
   ConversationService,
   JobQueueService,
+  LoginAttemptTracker,
   MenuService,
   OrderPreviewService,
   OrderService,
   OrderTrackingService,
   ProfileService,
   REPO_ROOT,
+  RedisRateLimitStore,
   RestaurantSearchService,
   checkDatabaseHealth,
   getPoolMetrics,
   isDomainError,
   sharedCache,
+  type RedisClient,
   type UserProfile,
 } from "@twiggy/database";
 import { GenieAgent, type ApprovalState } from "@twiggy/agent";
@@ -89,10 +93,36 @@ function stripDangerousKeys(value: unknown, depth = 0): unknown {
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const RESTAURANT_ID_REGEX = /^R\d{3}$/;
 const ORDER_ID_REGEX = /^ORD-[A-Z0-9]{4,16}$/i;
+const REQUEST_ID_REGEX = /^[A-Za-z0-9._-]{1,64}$/;
+const PLACEHOLDER_METRICS_TOKEN = "replace-with-a-long-random-string-at-least-32-chars";
 
-export function createApiApp(pool: pg.Pool, allowedOrigins?: string[]): express.Express {
+function resolveRequestId(raw: string | string[] | undefined): string {
+  if (typeof raw === "string" && REQUEST_ID_REGEX.test(raw)) {
+    return raw;
+  }
+  return randomUUID();
+}
+
+function safeEqualSecrets(a: string, b: string): boolean {
+  const hashA = createHash("sha256").update(a).digest();
+  const hashB = createHash("sha256").update(b).digest();
+  return timingSafeEqual(hashA, hashB);
+}
+
+export interface ApiAppOptions {
+  redis?: RedisClient | null;
+  trustProxy?: boolean | number | string;
+}
+
+export function createApiApp(
+  pool: pg.Pool,
+  allowedOrigins?: string[],
+  options: ApiAppOptions = {},
+): express.Express {
+  const redisClient = options.redis ?? null;
   const app = express();
   app.disable("x-powered-by");
+  app.set("trust proxy", options.trustProxy ?? parseTrustProxy(process.env.TRUST_PROXY));
 
   app.use(
     helmet({
@@ -149,7 +179,7 @@ export function createApiApp(pool: pg.Pool, allowedOrigins?: string[]): express.
 
   // Request correlation ID & structured redacted access log.
   app.use((req: AuthedRequest, res: Response, next: NextFunction) => {
-    const reqId = (req.headers["x-request-id"] as string | undefined) || randomUUID();
+    const reqId = resolveRequestId(req.headers["x-request-id"]);
     req.requestId = reqId;
     res.setHeader("x-request-id", reqId);
     const start = Date.now();
@@ -166,42 +196,109 @@ export function createApiApp(pool: pg.Pool, allowedOrigins?: string[]): express.
     next();
   });
 
+  const clientIpOf = (req: Request): string => req.ip || req.socket.remoteAddress || "unknown";
+  const userOrIpKey = (req: AuthedRequest): string =>
+    req.authUser ? `u:${req.authUser.id}` : `ip:${clientIpOf(req)}`;
+
+  const authMax = Number(process.env.AUTH_RATE_LIMIT_MAX ?? 60);
   const authLimiter = rateLimit({
     windowMs: 60_000,
-    max: Number(process.env.AUTH_RATE_LIMIT_MAX ?? 60),
+    max: authMax,
     standardHeaders: true,
     legacyHeaders: false,
+    keyGenerator: (req) => `ip:${clientIpOf(req)}`,
+    store: new RedisRateLimitStore({
+      prefix: "auth",
+      windowMs: 60_000,
+      max: authMax,
+      redis: redisClient,
+      onRedisError: "fail_closed",
+    }),
   });
 
+  const agentMax = Number(process.env.AGENT_RATE_LIMIT_MAX ?? 40);
   const agentLimiter = rateLimit({
     windowMs: 60_000,
-    max: Number(process.env.AGENT_RATE_LIMIT_MAX ?? 40),
+    max: agentMax,
     standardHeaders: true,
     legacyHeaders: false,
+    keyGenerator: (req) => userOrIpKey(req as AuthedRequest),
+    store: new RedisRateLimitStore({
+      prefix: "agent",
+      windowMs: 60_000,
+      max: agentMax,
+      redis: redisClient,
+      onRedisError: "fail_closed",
+    }),
   });
 
+  const searchMax = Number(process.env.SEARCH_RATE_LIMIT_MAX ?? 120);
   const searchLimiter = rateLimit({
     windowMs: 60_000,
-    max: Number(process.env.SEARCH_RATE_LIMIT_MAX ?? 120),
+    max: searchMax,
     standardHeaders: true,
     legacyHeaders: false,
+    keyGenerator: (req) => userOrIpKey(req as AuthedRequest),
+    store: new RedisRateLimitStore({
+      prefix: "search",
+      windowMs: 60_000,
+      max: searchMax,
+      redis: redisClient,
+      onRedisError: "bounded_fallback",
+    }),
   });
 
+  const cartMax = Number(process.env.CART_RATE_LIMIT_MAX ?? 60);
   const cartLimiter = rateLimit({
     windowMs: 60_000,
-    max: Number(process.env.CART_RATE_LIMIT_MAX ?? 60),
+    max: cartMax,
     standardHeaders: true,
     legacyHeaders: false,
+    keyGenerator: (req) => userOrIpKey(req as AuthedRequest),
+    store: new RedisRateLimitStore({
+      prefix: "cart",
+      windowMs: 60_000,
+      max: cartMax,
+      redis: redisClient,
+      onRedisError: "fail_closed",
+    }),
   });
 
+  const orderMax = Number(process.env.ORDER_RATE_LIMIT_MAX ?? 20);
   const orderPlaceLimiter = rateLimit({
     windowMs: 60_000,
-    max: Number(process.env.ORDER_RATE_LIMIT_MAX ?? 20),
+    max: orderMax,
     standardHeaders: true,
     legacyHeaders: false,
+    keyGenerator: (req) => userOrIpKey(req as AuthedRequest),
+    store: new RedisRateLimitStore({
+      prefix: "order",
+      windowMs: 60_000,
+      max: orderMax,
+      redis: redisClient,
+      onRedisError: "fail_closed",
+    }),
   });
 
-  const authSvc = new AuthService(pool);
+  const profileMax = Number(process.env.PROFILE_RATE_LIMIT_MAX ?? 30);
+  const profileLimiter = rateLimit({
+    windowMs: 60_000,
+    max: profileMax,
+    standardHeaders: true,
+    legacyHeaders: false,
+    keyGenerator: (req) => userOrIpKey(req as AuthedRequest),
+    store: new RedisRateLimitStore({
+      prefix: "profile",
+      windowMs: 60_000,
+      max: profileMax,
+      redis: redisClient,
+      onRedisError: "fail_closed",
+    }),
+  });
+
+  const authSvc = redisClient
+    ? new AuthService(pool, new LoginAttemptTracker({ redis: redisClient }))
+    : new AuthService(pool);
   const profileSvc = new ProfileService(pool);
   const searchSvc = new RestaurantSearchService(pool);
   const menuSvc = new MenuService(pool);
@@ -269,9 +366,46 @@ export function createApiApp(pool: pg.Pool, allowedOrigins?: string[]): express.
     }),
   );
 
+  const requireInternalMetricsAuth = async (req: AuthedRequest, res: Response, next: NextFunction) => {
+    const token = extractBearer(req);
+    if (!token) {
+      res.status(401).json({ error: "UNAUTHORIZED", message: "Authorization: Bearer <token> is required." });
+      return;
+    }
+
+    const configured = process.env.INTERNAL_METRICS_TOKEN?.trim() ?? "";
+    const isConfiguredValid = configured.length >= 32 && configured !== PLACEHOLDER_METRICS_TOKEN;
+
+    if (isConfiguredValid && safeEqualSecrets(token, configured)) {
+      next();
+      return;
+    }
+
+    if (!isConfiguredValid && process.env.NODE_ENV === "production") {
+      res.status(503).json({
+        error: "METRICS_AUTH_NOT_CONFIGURED",
+        message: "Internal metrics authorization is not configured.",
+      });
+      return;
+    }
+
+    try {
+      req.authUser = await authSvc.authenticateToken(token);
+      req.bearerToken = token;
+    } catch {
+      res.status(401).json({ error: "UNAUTHORIZED", message: "Invalid bearer token." });
+      return;
+    }
+
+    res.status(403).json({
+      error: "FORBIDDEN",
+      message: "Internal metrics authorization is required.",
+    });
+  };
+
   app.get(
     "/api/metrics",
-    requireAuth,
+    requireInternalMetricsAuth,
     wrap(async (_req, res) => {
       res.json({
         service: "twiggy-api",
@@ -285,23 +419,25 @@ export function createApiApp(pool: pg.Pool, allowedOrigins?: string[]): express.
 
   app.get(
     "/api/jobs/stats",
-    requireAuth,
+    requireInternalMetricsAuth,
     wrap(async (_req, res) => {
       const stats = await jobSvc.getStats();
       res.json({ stats });
     }),
   );
 
-  // --- Exact PRD evaluation token endpoint ---
-  app.post(
-    "/api/eval/token",
-    authLimiter,
-    wrap(async (req, res) => {
-      const input = evalTokenInputSchema.parse(req.body);
-      const { token } = await authSvc.createEvalToken(input);
-      res.status(201).json({ token });
-    }),
-  );
+  // --- Evaluation token endpoint (disabled / not registered in production) ---
+  if (process.env.NODE_ENV !== "production") {
+    app.post(
+      "/api/eval/token",
+      authLimiter,
+      wrap(async (req, res) => {
+        const input = evalTokenInputSchema.parse(req.body);
+        const { token } = await authSvc.createEvalToken(input);
+        res.status(201).json({ token });
+      }),
+    );
+  }
 
   // --- Auth endpoints ---
   app.post(
@@ -319,7 +455,7 @@ export function createApiApp(pool: pg.Pool, allowedOrigins?: string[]): express.
     authLimiter,
     wrap(async (req, res) => {
       const input = loginInputSchema.parse(req.body);
-      const result = await authSvc.login(input);
+      const result = await authSvc.login(input, clientIpOf(req));
       res.json(result);
     }),
   );
@@ -354,6 +490,7 @@ export function createApiApp(pool: pg.Pool, allowedOrigins?: string[]): express.
   app.patch(
     "/api/profile",
     requireAuth,
+    profileLimiter,
     wrap(async (req, res) => {
       const input = updateProfileInputSchema.parse(req.body);
       const user = await profileSvc.updateProfile(req.authUser!.id, input);
@@ -364,8 +501,8 @@ export function createApiApp(pool: pg.Pool, allowedOrigins?: string[]): express.
   // --- Discovery & menus ---
   app.get(
     "/api/restaurants",
-    searchLimiter,
     optionalAuth,
+    searchLimiter,
     wrap(async (req, res) => {
       const input = searchRestaurantsInputSchema.parse({
         city: req.query.city || undefined,
@@ -390,8 +527,8 @@ export function createApiApp(pool: pg.Pool, allowedOrigins?: string[]): express.
 
   app.get(
     "/api/restaurants/:id",
-    searchLimiter,
     optionalAuth,
+    searchLimiter,
     wrap(async (req, res) => {
       if (!RESTAURANT_ID_REGEX.test(req.params.id ?? "")) {
         res.status(400).json({ error: "INVALID_RESTAURANT_ID", message: "Restaurant ID must match format R001." });
@@ -405,6 +542,7 @@ export function createApiApp(pool: pg.Pool, allowedOrigins?: string[]): express.
   app.get(
     "/api/restaurants/:id/menu",
     optionalAuth,
+    searchLimiter,
     wrap(async (req, res) => {
       const input = getMenuInputSchema.parse({
         restaurant_id: req.params.id,
@@ -432,8 +570,8 @@ export function createApiApp(pool: pg.Pool, allowedOrigins?: string[]): express.
 
   app.post(
     "/api/cart/items",
-    cartLimiter,
     requireAuth,
+    cartLimiter,
     wrap(async (req, res) => {
       const input = addToCartInputSchema.parse(req.body);
       const result = await cartSvc.addItem(req.authUser!, input);
@@ -445,7 +583,12 @@ export function createApiApp(pool: pg.Pool, allowedOrigins?: string[]): express.
   app.patch(
     "/api/cart/items/:itemId",
     requireAuth,
+    cartLimiter,
     wrap(async (req, res) => {
+      if (!UUID_REGEX.test(req.params.itemId ?? "")) {
+        res.status(400).json({ error: "INVALID_CART_ITEM_ID", message: "Invalid cart item ID format." });
+        return;
+      }
       const input = updateCartItemInputSchema.parse(req.body);
       const cart = await cartSvc.updateItemQuantity(req.authUser!, req.params.itemId!, input.quantity);
       res.json({ cart });
@@ -455,7 +598,12 @@ export function createApiApp(pool: pg.Pool, allowedOrigins?: string[]): express.
   app.delete(
     "/api/cart/items/:itemId",
     requireAuth,
+    cartLimiter,
     wrap(async (req, res) => {
+      if (!UUID_REGEX.test(req.params.itemId ?? "")) {
+        res.status(400).json({ error: "INVALID_CART_ITEM_ID", message: "Invalid cart item ID format." });
+        return;
+      }
       const cart = await cartSvc.removeItem(req.authUser!, req.params.itemId!);
       res.json({ cart });
     }),
@@ -464,6 +612,7 @@ export function createApiApp(pool: pg.Pool, allowedOrigins?: string[]): express.
   app.delete(
     "/api/cart",
     requireAuth,
+    cartLimiter,
     wrap(async (req, res) => {
       const cart = await cartSvc.clearCart(req.authUser!.id);
       res.json({ cart });
@@ -474,6 +623,7 @@ export function createApiApp(pool: pg.Pool, allowedOrigins?: string[]): express.
   app.post(
     "/api/orders/preview",
     requireAuth,
+    orderPlaceLimiter,
     wrap(async (req, res) => {
       const input = previewOrderInputSchema.parse(req.body ?? {});
       const preview = await previewSvc.previewOrder(req.authUser!, input);
@@ -483,8 +633,8 @@ export function createApiApp(pool: pg.Pool, allowedOrigins?: string[]): express.
 
   app.post(
     "/api/orders",
-    orderPlaceLimiter,
     requireAuth,
+    orderPlaceLimiter,
     wrap(async (req, res) => {
       const input = placeOrderInputSchema.parse(req.body);
       const result = await orderSvc.placeOrder(req.authUser!, input);
@@ -525,6 +675,7 @@ export function createApiApp(pool: pg.Pool, allowedOrigins?: string[]): express.
   app.post(
     "/api/orders/:id/cancel",
     requireAuth,
+    orderPlaceLimiter,
     wrap(async (req, res) => {
       const input = cancelOrderInputSchema.parse({
         order_id: req.params.id,
@@ -538,6 +689,7 @@ export function createApiApp(pool: pg.Pool, allowedOrigins?: string[]): express.
   app.post(
     "/api/orders/:id/advance",
     requireAuth,
+    orderPlaceLimiter,
     wrap(async (req, res) => {
       // SEC-03: Block customer-triggered state advancement in production unless explicitly enabled.
       if (process.env.NODE_ENV === "production" && process.env.ENABLE_ORDER_SIMULATOR !== "true") {
@@ -565,6 +717,7 @@ export function createApiApp(pool: pg.Pool, allowedOrigins?: string[]): express.
   app.post(
     "/api/conversations",
     requireAuth,
+    agentLimiter,
     wrap(async (req, res) => {
       const input = createConversationInputSchema.parse(req.body ?? {});
       const conversation = await convSvc.createConversation(req.authUser!.id, input.title);
@@ -576,6 +729,10 @@ export function createApiApp(pool: pg.Pool, allowedOrigins?: string[]): express.
     "/api/conversations/:id",
     requireAuth,
     wrap(async (req, res) => {
+      if (!UUID_REGEX.test(req.params.id ?? "")) {
+        res.status(400).json({ error: "INVALID_CONVERSATION_ID", message: "Invalid conversation ID format." });
+        return;
+      }
       const data = await convSvc.getConversation(req.authUser!.id, req.params.id!);
       res.json(data);
     }),
@@ -584,6 +741,7 @@ export function createApiApp(pool: pg.Pool, allowedOrigins?: string[]): express.
   app.delete(
     "/api/conversations/:id",
     requireAuth,
+    agentLimiter,
     wrap(async (req, res) => {
       if (!UUID_REGEX.test(req.params.id ?? "")) {
         res.status(400).json({ error: "INVALID_CONVERSATION_ID", message: "Invalid conversation ID format." });
@@ -600,6 +758,10 @@ export function createApiApp(pool: pg.Pool, allowedOrigins?: string[]): express.
     requireAuth,
     agentLimiter,
     wrap(async (req, res) => {
+      if (!UUID_REGEX.test(req.params.id ?? "")) {
+        res.status(400).json({ error: "INVALID_CONVERSATION_ID", message: "Invalid conversation ID format." });
+        return;
+      }
       const input = sendMessageInputSchema.parse(req.body);
       const user = req.authUser!;
       const convId = req.params.id!;

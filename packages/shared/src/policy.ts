@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { isIP } from "node:net";
 import type { Allergen, Diet, DishRecord, RestaurantRecord } from "./dataset.js";
 
 /** Orders above this total (INR) require an additional explicit approval flag. */
@@ -476,4 +477,59 @@ export function canTransitionOrderStatus(from: OrderStatus, to: OrderStatus): bo
 
 export function canCancelOrderStatus(status: OrderStatus): boolean {
   return CANCELLABLE_ORDER_STATUSES.includes(status);
+}
+
+const TRUST_PROXY_KEYWORDS = new Set(["loopback", "linklocal", "uniquelocal"]);
+
+function isValidTrustProxySubnet(entry: string): boolean {
+  if (TRUST_PROXY_KEYWORDS.has(entry.toLowerCase())) {
+    return true;
+  }
+  const slashIdx = entry.indexOf("/");
+  if (slashIdx === -1) {
+    return isIP(entry) !== 0;
+  }
+  if (entry.indexOf("/", slashIdx + 1) !== -1) {
+    return false;
+  }
+  const ip = entry.slice(0, slashIdx);
+  const prefixRaw = entry.slice(slashIdx + 1);
+  if (!/^\d{1,3}$/.test(prefixRaw)) {
+    return false;
+  }
+  const family = isIP(ip);
+  const prefix = Number(prefixRaw);
+  if (family === 4) return prefix >= 0 && prefix <= 32;
+  if (family === 6) return prefix >= 0 && prefix <= 128;
+  return false;
+}
+
+/**
+ * Parse Express `trust proxy` configuration safely from environment variables.
+ * Never allows blind `true`. Defaults to `false` for direct deployments.
+ */
+export function parseTrustProxy(raw?: string): boolean | number | string {
+  const trimmed = raw?.trim() ?? "";
+  if (!trimmed || trimmed.toLowerCase() === "false" || trimmed === "0") {
+    return false;
+  }
+  if (trimmed.toLowerCase() === "true") {
+    throw new Error(
+      "Invalid TRUST_PROXY='true'. Specify an explicit hop count (1-10), keyword (loopback, linklocal, uniquelocal), or trusted IP/CIDR list.",
+    );
+  }
+  if (/^[1-9]\d*$/.test(trimmed)) {
+    const hops = Number(trimmed);
+    if (hops >= 1 && hops <= 10) {
+      return hops;
+    }
+    throw new Error(`Invalid TRUST_PROXY hop count '${trimmed}'. Must be an integer between 1 and 10.`);
+  }
+  const parts = trimmed.split(",").map((p) => p.trim());
+  if (parts.length > 0 && parts.every((p) => p.length > 0 && isValidTrustProxySubnet(p))) {
+    return parts.map((p) => (TRUST_PROXY_KEYWORDS.has(p.toLowerCase()) ? p.toLowerCase() : p)).join(", ");
+  }
+  throw new Error(
+    `Invalid TRUST_PROXY value '${trimmed}'. Expected false, 0, hop count (1-10), keyword (loopback, linklocal, uniquelocal), or valid IP/CIDR list.`,
+  );
 }

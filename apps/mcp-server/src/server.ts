@@ -9,6 +9,7 @@ import {
   cancelOrderInputSchema,
   getMenuInputSchema,
   logEvent,
+  parseTrustProxy,
   placeOrderInputSchema,
   previewOrderInputSchema,
   searchRestaurantsInputSchema,
@@ -21,9 +22,11 @@ import {
   OrderPreviewService,
   OrderService,
   OrderTrackingService,
+  RedisRateLimitStore,
   RestaurantSearchService,
   checkDatabaseHealth,
   isDomainError,
+  type RedisClient,
   type UserProfile,
 } from "@twiggy/database";
 import type pg from "pg";
@@ -60,8 +63,7 @@ function toToolError(err: unknown) {
       true,
     );
   }
-  const message = err instanceof Error ? err.message : "Unexpected tool error";
-  return toToolResult({ error: "INTERNAL_ERROR", message }, true);
+  return toToolResult({ error: "INTERNAL_ERROR", message: "Unexpected tool error." }, true);
 }
 
 /**
@@ -92,12 +94,22 @@ export function createUserMcpServer(pool: pg.Pool, user: UserProfile): McpServer
       });
       return toToolResult(result);
     } catch (err) {
-      logEvent("warn", "mcp.tool.error", {
-        tool,
-        userId: user.id,
-        durationMs: Date.now() - start,
-        code: isDomainError(err) ? err.code : "INTERNAL_ERROR",
-      });
+      if (isDomainError(err)) {
+        logEvent("warn", "mcp.tool.error", {
+          tool,
+          userId: user.id,
+          durationMs: Date.now() - start,
+          code: err.code,
+        });
+      } else {
+        logEvent("error", "mcp.tool.error", {
+          tool,
+          userId: user.id,
+          durationMs: Date.now() - start,
+          code: "INTERNAL_ERROR",
+          error: err instanceof Error ? err.message : String(err),
+        });
+      }
       return toToolError(err);
     }
   };
@@ -161,9 +173,20 @@ export function createUserMcpServer(pool: pg.Pool, user: UserProfile): McpServer
   return server;
 }
 
-export function createMcpExpressApp(pool: pg.Pool, allowedOrigins?: string[]): express.Express {
+export interface McpAppOptions {
+  redis?: RedisClient | null;
+  trustProxy?: boolean | number | string;
+}
+
+export function createMcpExpressApp(
+  pool: pg.Pool,
+  allowedOrigins?: string[],
+  options: McpAppOptions = {},
+): express.Express {
+  const redisClient = options.redis ?? null;
   const app = express();
   app.disable("x-powered-by");
+  app.set("trust proxy", options.trustProxy ?? parseTrustProxy(process.env.TRUST_PROXY));
   app.use(helmet({ referrerPolicy: { policy: "no-referrer" } }));
   app.use((_req, res, next) => {
     res.setHeader("Permissions-Policy", "camera=(), microphone=(), geolocation=()");
@@ -184,13 +207,24 @@ export function createMcpExpressApp(pool: pg.Pool, allowedOrigins?: string[]): e
     }),
   );
 
+  const mcpMax = Number(process.env.MCP_RATE_LIMIT_MAX ?? 120);
   const mcpLimiter = rateLimit({
     windowMs: 60_000,
-    max: Number(process.env.MCP_RATE_LIMIT_MAX ?? 120),
+    max: mcpMax,
     standardHeaders: true,
     legacyHeaders: false,
+    keyGenerator: (req) => {
+      const authed = req as AuthenticatedRequest;
+      return authed.authUser ? `u:${authed.authUser.id}` : `ip:${req.ip || req.socket.remoteAddress || "unknown"}`;
+    },
+    store: new RedisRateLimitStore({
+      prefix: "mcp",
+      windowMs: 60_000,
+      max: mcpMax,
+      redis: redisClient,
+      onRedisError: "fail_closed",
+    }),
   });
-  app.use("/mcp", mcpLimiter);
 
   const authSvc = new AuthService(pool);
 
@@ -219,15 +253,24 @@ export function createMcpExpressApp(pool: pg.Pool, allowedOrigins?: string[]): e
       req.authUser = await authSvc.authenticateToken(token);
       next();
     } catch (err) {
-      const status = isDomainError(err) ? err.status : 401;
-      res.status(status).json({
-        error: "UNAUTHORIZED",
-        message: err instanceof Error ? err.message : "Invalid bearer token.",
+      if (isDomainError(err)) {
+        res.status(err.status).json({
+          error: err.code,
+          message: err.message,
+        });
+        return;
+      }
+      logEvent("error", "mcp.auth.error", {
+        error: err instanceof Error ? err.message : String(err),
+      });
+      res.status(503).json({
+        error: "AUTH_SERVICE_UNAVAILABLE",
+        message: "Authentication service unavailable.",
       });
     }
   };
 
-  app.post("/mcp", requireBearerAuth, async (req: AuthenticatedRequest, res: Response) => {
+  app.post("/mcp", requireBearerAuth, mcpLimiter, async (req: AuthenticatedRequest, res: Response) => {
     const user = req.authUser!;
     const server = createUserMcpServer(pool, user);
     const transport = new StreamableHTTPServerTransport({
@@ -271,6 +314,23 @@ export function createMcpExpressApp(pool: pg.Pool, allowedOrigins?: string[]): e
       error: { code: -32000, message: "Method not allowed in stateless Streamable HTTP mode." },
       id: null,
     });
+  });
+
+  app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
+    if (isDomainError(err)) {
+      res.status(err.status).json({
+        error: err.code,
+        message: err.message,
+        ...(err.details ? { details: err.details } : {}),
+      });
+      return;
+    }
+    logEvent("error", "mcp.http.error", {
+      error: err instanceof Error ? err.message : String(err),
+    });
+    if (!res.headersSent) {
+      res.status(500).json({ error: "INTERNAL_ERROR", message: "Unexpected MCP server error." });
+    }
   });
 
   return app;

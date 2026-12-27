@@ -1,6 +1,6 @@
 import { resolve } from "node:path";
-import { closeSharedPool, getPool, loadEnvFile } from "@twiggy/database";
-import { logEvent } from "@twiggy/shared";
+import { RedisClient, closeSharedPool, getPool, loadEnvFile } from "@twiggy/database";
+import { logEvent, parseTrustProxy } from "@twiggy/shared";
 import { createMcpExpressApp, createUserMcpServer, mcpTools, type McpToolName } from "./server.js";
 
 export { createMcpExpressApp, createUserMcpServer, mcpTools };
@@ -16,9 +16,11 @@ if (isMain) {
   const allowedOrigins = process.env.ALLOWED_ORIGINS
     ? process.env.ALLOWED_ORIGINS.split(",").map((s) => s.trim()).filter(Boolean)
     : undefined;
+  const trustProxy = parseTrustProxy(process.env.TRUST_PROXY);
+  const redis = process.env.REDIS_URL ? new RedisClient({ url: process.env.REDIS_URL }) : null;
 
   const pool = getPool();
-  const app = createMcpExpressApp(pool, allowedOrigins);
+  const app = createMcpExpressApp(pool, allowedOrigins, { redis, trustProxy });
   const server = app.listen(port, () => {
     logEvent("info", "mcp.server.started", { port, endpoint: `/mcp`, tools: mcpTools });
   });

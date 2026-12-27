@@ -16,7 +16,7 @@ Do not optimize for a convincing demo at the expense of correctness.
 
 Before implementation: 1. Read `README.md`, `PRD.md` (or `docs/PRD.md`),
 `IMPLEMENTATION_PLAN.md`, `DESIGN.md`, and `ARCHITECTURE.md`. 2. Read
-`PROJECT_STATUS.md`. 3. Inspect the existing code and tests. 4. Inspect
+`docs/FINAL_RELEASE_AUDIT.md` and `CHANGELOG.md`. 3. Inspect the existing code and tests. 4. Inspect
 the actual dataset README and source files before changing data models.
 5. Confirm the current phase and exit criteria.
 
@@ -157,7 +157,7 @@ Make the smallest coherent implementation.
 
 At the end: 1. Summarize files changed. 2. Explain behavior added or
 changed. 3. List commands run. 4. Report test/typecheck/build results.
-5. Update `PROJECT_STATUS.md`. 6. List known gaps and the next stage.
+5. Update `CHANGELOG.md` (and `docs/FINAL_RELEASE_AUDIT.md` for release gates). 6. List known gaps and the next stage.
 
 Do not proceed to a dependent stage if the current stage's exit gate is
 failing.

@@ -178,18 +178,16 @@ describe("PART 2 & PART 3 — Security, Performance, Migrations & Cache", () => 
   });
 
   it("SEC-03 & PERF-03: API blocks simulator endpoint in production, sets image Cache-Control, and exposes /api/metrics", async () => {
-    const { token } = await authSvc.createEvalToken({
-      diet: "veg",
-      allergens: [],
-      city: "Bengaluru",
-    });
+    const prevMetricsToken = process.env.INTERNAL_METRICS_TOKEN;
+    const metricsToken = "m".repeat(40);
+    process.env.INTERNAL_METRICS_TOKEN = metricsToken;
 
     const imgRes = await fetch(`${apiUrl}/images/biryani.jpg`);
     expect(imgRes.status).toBe(200);
     expect(imgRes.headers.get("cache-control")).toContain("max-age=3600");
 
     const metricsRes = await fetch(`${apiUrl}/api/metrics`, {
-      headers: { Authorization: `Bearer ${token}` },
+      headers: { Authorization: `Bearer ${metricsToken}` },
     });
     expect(metricsRes.status).toBe(200);
     const metricsBody = (await metricsRes.json()) as {
@@ -198,6 +196,8 @@ describe("PART 2 & PART 3 — Security, Performance, Migrations & Cache", () => 
     };
     expect(metricsBody.dbPool.maxConfigured).toBeGreaterThan(0);
     expect(metricsBody.cache.backend).toBe("memory");
+    if (prevMetricsToken === undefined) delete process.env.INTERNAL_METRICS_TOKEN;
+    else process.env.INTERNAL_METRICS_TOKEN = prevMetricsToken;
 
     const prevEnv = process.env.NODE_ENV;
     const prevSim = process.env.ENABLE_ORDER_SIMULATOR;

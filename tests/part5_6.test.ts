@@ -77,43 +77,51 @@ describe("PART 5 & PART 6 — Concurrency, Transactional Outbox & Job Queue", ()
     expect(first.deduplicated).toBe(false);
     expect(second.deduplicated).toBe(true);
 
-    // Flush outbox events into background jobs
-    const flushed = await jobSvc.flushOutbox(10);
-    expect(flushed).toBeGreaterThanOrEqual(0);
+    let enqFailId: string | null = null;
+    try {
+      // Flush outbox events into background jobs
+      const flushed = await jobSvc.flushOutbox(10);
+      expect(flushed).toBeGreaterThanOrEqual(0);
 
-    // Failing job retries with backoff and enters DEAD_LETTER once maxAttempts exhausted
-    const failType = `test.fail.${Date.now()}`;
-    const enqFail = await jobSvc.enqueue({
-      type: failType,
-      maxAttempts: 2,
-      priority: 1000,
-    });
-    expect(enqFail.id).toBeTruthy();
+      // Failing job retries with backoff and enters DEAD_LETTER once maxAttempts exhausted.
+      // Use a high isolated priority so parallel test suites (e.g. part14 priority 999999) cannot preempt it.
+      const failType = `test.fail.${Date.now()}`;
+      const enqFail = await jobSvc.enqueue({
+        type: failType,
+        maxAttempts: 2,
+        priority: 1_000_001,
+      });
+      enqFailId = enqFail.id;
+      expect(enqFailId).toBeTruthy();
 
-    const failHandler = async () => {
-      throw new Error("Simulated transient downstream failure");
-    };
+      const failHandler = async () => {
+        throw new Error("Simulated transient downstream failure");
+      };
 
-    const attempt1 = await jobSvc.processOne("worker-1", { [failType]: failHandler });
-    expect(attempt1.processed).toBe(true);
-    expect(attempt1.status).toBe("PENDING");
+      const attempt1 = await jobSvc.processOne("worker-1", { [failType]: failHandler });
+      expect(attempt1.processed).toBe(true);
+      expect(attempt1.jobId).toBe(enqFailId);
+      expect(attempt1.status).toBe("PENDING");
 
-    // Force immediate retry eligibility to test DLQ transition deterministically
-    await pool.query(`UPDATE background_jobs SET run_at = now() - interval '1 second' WHERE id = $1`, [enqFail.id]);
-    const attempt2 = await jobSvc.processOne("worker-1", { [failType]: failHandler });
-    expect(attempt2.processed).toBe(true);
-    expect(attempt2.status).toBe("DEAD_LETTER");
+      // Force immediate retry eligibility to test DLQ transition deterministically
+      await pool.query(`UPDATE background_jobs SET run_at = now() - interval '1 second' WHERE id = $1`, [enqFailId]);
+      const attempt2 = await jobSvc.processOne("worker-1", { [failType]: failHandler });
+      expect(attempt2.processed).toBe(true);
+      expect(attempt2.jobId).toBe(enqFailId);
+      expect(attempt2.status).toBe("DEAD_LETTER");
 
-    const stats = await jobSvc.getStats();
-    expect(stats.DEAD_LETTER).toBeGreaterThanOrEqual(1);
+      const stats = await jobSvc.getStats();
+      expect(stats.DEAD_LETTER).toBeGreaterThanOrEqual(1);
 
-    // Cleanup expired confirmations runs cleanly
-    const cleaned = await jobSvc.cleanupExpiredConfirmations();
-    expect(cleaned).toBeGreaterThanOrEqual(0);
-
-    // Remove synthetic test job rows so DB stays tidy
-    await pool.query(`DELETE FROM background_jobs WHERE id = ANY($1::uuid[])`, [
-      [first.id, enqFail.id].filter(Boolean),
-    ]);
+      // Cleanup expired confirmations runs cleanly
+      const cleaned = await jobSvc.cleanupExpiredConfirmations();
+      expect(cleaned).toBeGreaterThanOrEqual(0);
+    } finally {
+      // Always remove synthetic test job rows so failed assertions cannot leak state into subsequent runs.
+      const idsToClean = [first.id, enqFailId].filter((id): id is string => Boolean(id));
+      if (idsToClean.length > 0) {
+        await pool.query(`DELETE FROM background_jobs WHERE id = ANY($1::uuid[])`, [idsToClean]);
+      }
+    }
   });
 });

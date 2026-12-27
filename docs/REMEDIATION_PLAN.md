@@ -23,4 +23,4 @@
 ## Phase 4 — Verification & Sign-Off
 12. Add automated tests for `SEC-01`, `SEC-02`, `SEC-03`, `PERF-01`, `DB-01`, and `SCAL-01`.
 13. Run `npm.cmd run lint`, `npm.cmd run typecheck`, `npm.cmd run build`, `npm.cmd test`, and `npm.cmd run eval` (`deterministic`).
-14. Update `CHANGELOG.md`, `PROJECT_STATUS.md`, and mark fixed findings only after passing test evidence.
+14. Update `CHANGELOG.md` and mark fixed findings only after passing test evidence.

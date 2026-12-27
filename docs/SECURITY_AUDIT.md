@@ -50,23 +50,24 @@
 - **Status:** Open
 - **Test required:** Integration test verifying `403` when `NODE_ENV="production"` and `ENABLE_ORDER_SIMULATOR="false"`.
 
-### `SEC-04` — Moderate `uuid` Transitive Advisory
+### `SEC-04` — Moderate `uuid` Transitive Advisory *(Historical — Resolved)*
 - **Affected file:** `package-lock.json`
-- **Component:** `uuid <11.1.1` (transitive via `gaxios` → `@google/genai`)
-- **Category:** Potential vulnerability
-- **Severity:** **Medium**
+- **Component:** `uuid <11.1.1` (formerly transitive via `gaxios@6.7.1` → `@google/genai@0.14.1`)
+- **Category:** Potential vulnerability (historical)
+- **Severity:** **Medium** (historical)
 - **Problem:** GHSA-w5hq-g745-h8pq (missing buffer bounds check in v3/v5/v6 when `buf` is provided).
-- **Recommended solution:** Run non-breaking `npm audit fix` and verify tests remain green.
-- **Status:** Open
+- **Resolution (2026-12-27):** Resolved via `npm audit fix` (Step 1) and `@google/genai@3.12.0` upgrade (Step 2). `gaxios` is now `7.3.1` and `uuid` is no longer present in `package-lock.json`.
+- **Status:** **Resolved** (`npm audit --omit=dev`: `0 vulnerabilities`).
 - **Test required:** `npm audit --omit=dev` + `npm test`.
 
-### `SEC-05` — High `zod <4.6.6` Advisory
+### `SEC-05` — High `zod <4.6.6` Advisory *(Historical — Resolved)*
 - **Affected file:** `package-lock.json`
-- **Component:** `zod` (v3)
-- **Category:** Potential vulnerability
-- **Severity:** **High**
-- **Problem:** GHSA-mrhx-c7xc-m3w5 (memory exhaustion on oversized constrained collections). Fix requires breaking Zod v4 major upgrade incompatible with current `@modelcontextprotocol/sdk` v1.
+- **Component:** `zod` (formerly `3.25.76`)
+- **Category:** Potential vulnerability (historical)
+- **Severity:** **High** (historical)
+- **Problem:** GHSA-mrhx-c7xc-m3w5 (memory exhaustion on oversized constrained collections). Previously blocked by `@google/genai@0.14.1` pinning `zod@^3.22.4` (note: `@modelcontextprotocol/sdk@1.32.3` already declares `peerDependencies.zod: "^3.25 || ^4.0"`).
 - **Impact:** Potential DoS via oversized payloads if unbounded.
 - **Mitigation in place:** `express.json({ limit: "1mb" })` + explicit `.max()` limits on all API/MCP Zod schemas.
-- **Status:** Mitigated (awaiting upstream MCP SDK Zod v4 compatibility).
+- **Resolution (2026-12-27):** Upgraded all 4 workspace packages to `zod@4.6.7` and `packages/agent` to `@google/genai@3.12.0` (which no longer depends on `zod`). Single deduplicated copy verified with no `overrides`.
+- **Status:** **Resolved** (`npm audit` and `npm audit --omit=dev`: `0 vulnerabilities`).
 - **Test required:** Oversized payload rejection test (`413` / `400`).

@@ -67,3 +67,14 @@ export type { BackgroundJobRow, EnqueueJobInput, JobHandler, JobStatus } from ".
 
 export { RedisCacheAdapter, RedisClient } from "./redis.js";
 export type { RedisClientOptions } from "./redis.js";
+
+export {
+  BoundedWindowStore,
+  LoginAttemptTracker,
+  RedisRateLimitStore,
+} from "./rate-limit.js";
+export type {
+  LoginAttemptTrackerOptions,
+  RateLimitFailurePolicy,
+  RedisRateLimitStoreOptions,
+} from "./rate-limit.js";

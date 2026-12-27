@@ -34,6 +34,7 @@ export {
   logEvent,
   normalizeAllergen,
   normalizeAllergens,
+  parseTrustProxy,
   redactSecrets,
   sanitizeRestaurantForOutput,
 } from "./policy.js";

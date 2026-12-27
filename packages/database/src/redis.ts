@@ -14,20 +14,34 @@ function encodeCommand(args: string[]): string {
   return out;
 }
 
-function parseRespReply(buf: Buffer): string | number | null {
-  const str = buf.toString("utf8");
-  const prefix = str[0];
-  if (prefix === "+") return str.slice(1, str.indexOf("\r\n"));
-  if (prefix === ":") return Number(str.slice(1, str.indexOf("\r\n")));
-  if (prefix === "-") throw new Error(`Redis error: ${str.slice(1, str.indexOf("\r\n"))}`);
-  if (prefix === "$") {
-    const nl = str.indexOf("\r\n");
-    const len = Number(str.slice(1, nl));
-    if (len < 0) return null;
-    const start = nl + 2;
-    return buf.subarray(start, start + len).toString("utf8");
+type ParsedResp =
+  | { done: false }
+  | { done: true; value: string | number | null; rest: Buffer };
+
+function tryParseRespReply(buf: Buffer): ParsedResp {
+  const nl = buf.indexOf("\r\n");
+  if (nl === -1) return { done: false };
+  const prefix = String.fromCharCode(buf[0]!);
+  if (prefix === "+") {
+    return { done: true, value: buf.subarray(1, nl).toString("utf8"), rest: buf.subarray(nl + 2) };
   }
-  return null;
+  if (prefix === ":") {
+    return { done: true, value: Number(buf.subarray(1, nl).toString("utf8")), rest: buf.subarray(nl + 2) };
+  }
+  if (prefix === "-") {
+    throw new Error(`Redis error: ${buf.subarray(1, nl).toString("utf8")}`);
+  }
+  if (prefix === "$") {
+    const len = Number(buf.subarray(1, nl).toString("utf8"));
+    if (len < 0) {
+      return { done: true, value: null, rest: buf.subarray(nl + 2) };
+    }
+    const start = nl + 2;
+    const end = start + len + 2;
+    if (buf.length < end) return { done: false };
+    return { done: true, value: buf.subarray(start, start + len).toString("utf8"), rest: buf.subarray(end) };
+  }
+  throw new Error(`Unsupported Redis RESP reply prefix: ${prefix}`);
 }
 
 export interface RedisClientOptions {
@@ -53,7 +67,8 @@ export class RedisClient {
     return new Promise((resolve, reject) => {
       const socket = new Socket();
       let settled = false;
-      const chunks: Buffer[] = [];
+      let awaitingAuth = this.password !== null;
+      let pending: Buffer = Buffer.alloc(0);
 
       const finish = (err?: Error, val?: string | number | null) => {
         if (settled) return;
@@ -69,28 +84,44 @@ export class RedisClient {
 
       socket.on("error", (err) => finish(err));
 
-      socket.on("data", (chunk) => {
-        chunks.push(chunk);
-        const combined = Buffer.concat(chunks);
-        const str = combined.toString("utf8");
-        if (!str.includes("\r\n")) return;
-        if (str[0] === "$") {
-          const nl = str.indexOf("\r\n");
-          const len = Number(str.slice(1, nl));
-          if (len >= 0 && combined.length < nl + 2 + len + 2) return;
+      socket.on("close", () => {
+        if (!settled) {
+          finish(new Error("Redis connection closed before reply"));
         }
+      });
+
+      socket.on("data", (chunk) => {
+        pending = Buffer.concat([pending, chunk]);
         try {
-          finish(undefined, parseRespReply(combined));
+          while (!settled) {
+            const parsed = tryParseRespReply(pending);
+            if (!parsed.done) return;
+            pending = parsed.rest;
+
+            if (awaitingAuth) {
+              if (parsed.value !== "OK") {
+                finish(new Error("Redis authentication failed"));
+                return;
+              }
+              awaitingAuth = false;
+              socket.write(encodeCommand(args));
+              continue;
+            }
+
+            finish(undefined, parsed.value);
+            return;
+          }
         } catch (err) {
           finish(err instanceof Error ? err : new Error(String(err)));
         }
       });
 
       socket.connect(this.port, this.host, () => {
-        if (this.password) {
-          socket.write(encodeCommand(["AUTH", this.password]));
+        if (awaitingAuth) {
+          socket.write(encodeCommand(["AUTH", this.password!]));
+        } else {
+          socket.write(encodeCommand(args));
         }
-        socket.write(encodeCommand(args));
       });
     });
   }
@@ -117,14 +148,27 @@ export class RedisClient {
     await this.sendCommand(["DEL", key]);
   }
 
+  async pttl(key: string): Promise<number> {
+    const res = await this.sendCommand(["PTTL", key]);
+    return typeof res === "number" ? res : Number(res ?? -2);
+  }
+
   /** Atomic distributed counter increment with TTL (for cross-instance rate limiting). */
   async incrementWindow(key: string, windowMs: number): Promise<{ count: number; ttlMs: number }> {
+    const safeWindowMs = Math.max(1000, windowMs);
     const countRaw = await this.sendCommand(["INCR", key]);
     const count = typeof countRaw === "number" ? countRaw : Number(countRaw ?? 1);
     if (count === 1) {
-      await this.sendCommand(["PEXPIRE", key, String(Math.max(1000, windowMs))]);
+      await this.sendCommand(["PEXPIRE", key, String(safeWindowMs)]);
+      return { count, ttlMs: safeWindowMs };
     }
-    return { count, ttlMs: windowMs };
+    const remaining = await this.pttl(key);
+    if (remaining === -1) {
+      // Defensive guard: ensure no counter ever persists without an expiration.
+      await this.sendCommand(["PEXPIRE", key, String(safeWindowMs)]);
+      return { count, ttlMs: safeWindowMs };
+    }
+    return { count, ttlMs: remaining > 0 ? remaining : safeWindowMs };
   }
 }
 

@@ -11,11 +11,16 @@ Authorization: Bearer <token>
 ```
 
 Tokens can be obtained from:
-- `POST /api/eval/token` (fresh isolated evaluation user)
+- `POST /api/eval/token` (**non-production only**; unregistered / `404` when `NODE_ENV=production`)
 - `POST /api/auth/signup`
 - `POST /api/auth/login`
 
-Unauthenticated or invalid/expired/revoked tokens receive HTTP `401`.
+Unauthenticated or invalid/expired/revoked tokens receive HTTP `401`. Unexpected token-lookup failures return generic HTTP `503 AUTH_SERVICE_UNAVAILABLE`.
+
+## Rate Limiting & Error Sanitization
+
+- `POST /mcp` applies distributed Redis-backed user-scoped rate limiting (`MCP_RATE_LIMIT_MAX`, default `120/60s`) **after** bearer auth. When `REDIS_URL` is configured and Redis is unavailable, times out, or fails `AUTH`, `POST /mcp` **fails closed with HTTP `503 RATE_LIMIT_UNAVAILABLE`** before executing any tool.
+- Unexpected non-`DomainError` tool exceptions are sanitized to `{ "error": "INTERNAL_ERROR", "message": "Unexpected tool error." }` while redacted diagnostics are logged server-side. Expected `DomainError` codes and safe messages are preserved verbatim.
 
 ## Exact 8 Exposed Tools
 
@@ -44,7 +49,7 @@ npm run dev:mcp
 
 1. Start PostgreSQL and run `npm run db:import`.
 2. Start the API (`npm run dev:api`) and MCP server (`npm run dev:mcp`).
-3. Mint a test bearer token:
+3. Mint a test bearer token (**non-production only**):
    ```bash
    curl -X POST http://localhost:4000/api/eval/token \
      -H "Content-Type: application/json" \

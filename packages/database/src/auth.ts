@@ -10,21 +10,15 @@ import type {
 import { normalizeAllergens } from "@twiggy/shared";
 import { getTokenPepper } from "./db.js";
 import { DomainError } from "./errors.js";
+import { LoginAttemptTracker } from "./rate-limit.js";
 
 const TOKEN_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 const EVAL_TOKEN_TTL_MS = 24 * 60 * 60 * 1000;
-const MAX_FAILED_LOGINS = 5;
-const LOGIN_LOCKOUT_MS = 15 * 60 * 1000;
 
-interface LoginFailureState {
-  count: number;
-  lockedUntil: number;
-}
-
-const failedLoginsByEmail = new Map<string, LoginFailureState>();
+const defaultLoginTracker = new LoginAttemptTracker();
 
 export function resetLoginAttemptsForTests(): void {
-  failedLoginsByEmail.clear();
+  defaultLoginTracker.clearLocal();
 }
 
 export interface UserProfile {
@@ -108,7 +102,10 @@ function normalizeUserAllergens(raw: readonly string[]): string[] {
 }
 
 export class AuthService {
-  constructor(private readonly pool: pg.Pool) {}
+  constructor(
+    private readonly pool: pg.Pool,
+    private readonly loginTracker: LoginAttemptTracker = defaultLoginTracker,
+  ) {}
 
   async signup(input: SignupInput): Promise<{ user: UserProfile; token: string; expiresAt: string }> {
     const email = input.email.trim().toLowerCase();
@@ -133,30 +130,21 @@ export class AuthService {
     return { user, token, expiresAt };
   }
 
-  async login(input: LoginInput): Promise<{ user: UserProfile; token: string; expiresAt: string }> {
+  async login(
+    input: LoginInput,
+    clientIp = "unknown",
+  ): Promise<{ user: UserProfile; token: string; expiresAt: string }> {
     const email = input.email.trim().toLowerCase();
-    const state = failedLoginsByEmail.get(email);
-    if (state && state.lockedUntil > Date.now()) {
-      throw new DomainError(
-        429,
-        "TOO_MANY_ATTEMPTS",
-        "Account temporarily locked due to repeated failed login attempts. Please try again later.",
-        { retry_after_seconds: Math.ceil((state.lockedUntil - Date.now()) / 1000) },
-      );
-    }
+    await this.loginTracker.checkAllowed(email, clientIp);
 
     const res = await this.pool.query<UserRow>(`SELECT * FROM users WHERE email = $1`, [email]);
     const row = res.rows[0];
     if (!row || !row.password_hash || !verifyPassword(input.password, row.password_hash)) {
-      const nextCount = (state?.count ?? 0) + 1;
-      failedLoginsByEmail.set(email, {
-        count: nextCount,
-        lockedUntil: nextCount >= MAX_FAILED_LOGINS ? Date.now() + LOGIN_LOCKOUT_MS : 0,
-      });
+      await this.loginTracker.recordFailure(email, clientIp);
       throw new DomainError(401, "INVALID_CREDENTIALS", "Invalid email or password.");
     }
 
-    failedLoginsByEmail.delete(email);
+    await this.loginTracker.recordSuccess(email, clientIp);
     const user = mapUser(row);
     const { token, expiresAt } = await this.issueToken(user.id, "login", TOKEN_TTL_MS);
     return { user, token, expiresAt };

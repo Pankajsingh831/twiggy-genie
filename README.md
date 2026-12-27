@@ -1,10 +1,10 @@
-# Twiggy + Genie
+# 🍔 Twiggy + Genie
 
 **AI-powered conversational food ordering platform with a shared Commerce REST API, authenticated Streamable HTTP MCP server, Genie agent runtime, and responsive web UI.**
 
-> **Current release candidate:** `v0.5.0-rc.1` (see [docs/FINAL_RELEASE_AUDIT.md](./docs/FINAL_RELEASE_AUDIT.md) and [PROJECT_STATUS.md](./PROJECT_STATUS.md)).
+> **Current release candidate:** `v0.5.0-rc.1` (see [docs/FINAL_RELEASE_AUDIT.md](./docs/FINAL_RELEASE_AUDIT.md) and [CHANGELOG.md](./CHANGELOG.md)).
 
-## Overview
+## ✨ Overview
 
 Standalone LLMs cannot safely read live menus, availability, prices, carts, or order states. **Twiggy + Genie** solves this by placing a single authoritative **Commerce Domain (`@twiggy/database` + `@twiggy/shared`)** behind three interfaces:
 
@@ -12,7 +12,7 @@ Standalone LLMs cannot safely read live menus, availability, prices, carts, or o
 2. **Remote MCP Server (`apps/mcp-server`)** — authenticated Streamable HTTP endpoint at `/mcp` exposing the exact 8 tools (`search_restaurants`, `get_menu`, `add_to_cart`, `view_cart`, `preview_order`, `place_order`, `track_order`, `cancel_order`).
 3. **Genie Agent (`packages/agent`) + Web UI (`apps/web/public`)** — grounded multi-turn ordering assistant supporting optional Gemini (`@google/genai`) and a deterministic offline fallback.
 
-## Architecture
+## 🏗️ Architecture
 
 ```mermaid
 flowchart TD
@@ -26,7 +26,7 @@ flowchart TD
     SVC -.->|Optional REDIS_URL| R[(Redis 7 Cache & Rate Limits)]
 ```
 
-## Key Features
+## 🌟 Key Features
 
 - **120 restaurants, 3,000 dishes, 40 evaluation intents** across 6 Indian cities (`Bengaluru`, `Mumbai`, `Delhi`, `Hyderabad`, `Chennai`, `Pune`).
 - **Strict safety guardrails** enforced server-side:
@@ -36,7 +36,7 @@ flowchart TD
   - Explicit short-lived, single-use, user-bound, snapshot-bound confirmation IDs (`FOR UPDATE` atomic consumption).
   - Mandatory additional explicit approval when order total exceeds **₹2,000** (`HIGH_VALUE_APPROVAL_REQUIRED`).
 - **Durable reliability:** PostgreSQL-backed job queue (`FOR UPDATE SKIP LOCKED`), capped exponential backoff, DLQ, transactional `outbox_events`, advisory-locked order lifecycle simulator, and zero-dependency RESP2 Redis client (`CacheService` with stampede coalescing).
-- **Security:** Salted `scrypt` passwords, HMAC-SHA256 hashed bearer tokens, fail-fast production `TOKEN_PEPPER`, strict production CORS allowlist, Helmet CSP/HSTS/Referrer/Permissions headers, per-route rate limits, prototype-pollution stripping, brute-force login lockout, and XSS-safe DOM rendering.
+- **Security:** Salted `scrypt` passwords, HMAC-SHA256 hashed bearer tokens, fail-fast production `TOKEN_PEPPER`, `INTERNAL_METRICS_TOKEN` protection on `/api/metrics` and `/api/jobs/stats`, strict production CORS allowlist, Helmet CSP/HSTS/Referrer/Permissions headers, safe `TRUST_PROXY` (defaults to `false`, rejects `"true"`), Redis-backed distributed rate limits (**fail-closed `503`** on state-changing/auth/MCP routes; bounded fallback only on read-only search/menu), `(sha256(email), ip)` login lockout, validated `x-request-id`, consistent UUID path validation, sanitized MCP errors, prototype-pollution stripping, and XSS-safe DOM rendering.
 - **Polished Web UI:** Split editorial auth screen, Home dashboard, Explore Restaurants photo-card grid, interactive menu with safety badges, full-width chat food photos, collapsible Order Summary with photos, visual 5-step order timeline, Profile & Safety shield chips, conversation delete, and custom SVG logo.
 
 ## Repository Structure
@@ -54,18 +54,18 @@ flowchart TD
 │   └── shared/                # Zod contracts, safety policies, pricing, ETA, redaction
 ├── dataset/                   # Canonical JSON + CSV source dataset (120 / 3,000 / 40)
 ├── docs/                      # Audit, security, API, MCP, DB, scaling, DR, design system
-├── scripts/                   # eval.ts, benchmark.ts, playwright_e2e.py
-├── tests/                     # 12 Vitest suites (unit, integration, MCP, E2E, security, Redis)
+├── scripts/                   # eval.ts, benchmark.ts, playwright_e2e.py, sync-workspace-dist.mjs
+├── tests/                     # 20 Vitest suites (105 tests: unit, integration, MCP, E2E, security, Redis, rate limits)
 ├── Dockerfile                 # Multi-stage non-root production image
 ├── docker-compose.yml         # Local PostgreSQL 16
 └── docker-compose.prod.yml    # Production-like compose (Postgres, Redis, API, MCP)
 ```
 
-## Quick Start (Local Development)
+## 🚀 Quick Start (Local Development)
 
 ### Prerequisites
-- **Node.js 22+**
-- **Docker Desktop** (for PostgreSQL 16 and optional Redis 7)
+- **Node.js `^22.12.0`, `^24.0.0`, or `>=26.0.0`** (matches `vitest@5.1.2` and `vite@8.4.6` engine requirements)
+- **Docker Desktop** (for PostgreSQL 16 and Redis 7.4)
 
 ### Setup
 
@@ -109,7 +109,7 @@ node dist/apps/mcp-server/src/index.js
 docker build -t twiggy-genie:0.5.0-rc.1 .
 ```
 
-## Verification Commands
+## 🧪 Verification Commands
 
 Actual scripts from [package.json](./package.json):
 
@@ -122,10 +122,10 @@ $env:EVAL_PROVIDER = "deterministic"; npm run eval
 npx tsx scripts/benchmark.ts
 ```
 
-## Connecting to MCP (`/mcp`)
+## 🔌 Connecting to MCP (`/mcp`)
 
 ```powershell
-# 1. Mint a per-user bearer token (exact PRD contract)
+# 1. Mint a per-user bearer token (non-production only; returns 404 when NODE_ENV=production)
 curl.exe -X POST http://localhost:4000/api/eval/token `
   -H "Content-Type: application/json" `
   -d '{"diet":"veg","allergens":["peanut"],"city":"Bengaluru","budget":500}'
@@ -137,16 +137,18 @@ npx @modelcontextprotocol/inspector
 ## Known Limitations
 
 - Single-message multi-dish parsing in deterministic mode works across consecutive turns (e.g., `D0011` then `D0007`) or via **Explore Restaurants**.
-- `zod@3.25.76` carries advisory `GHSA-mrhx-c7xc-m3w5` (major v4 upgrade blocked by `@modelcontextprotocol/sdk` v1 compatibility; mitigated via `1mb` JSON limit and `.max()` schema bounds).
+- Dependency advisories previously tracked on `zod@3.25.76` (`GHSA-mrhx-c7xc-m3w5`), `@google/genai@0.14.1`, `uuid@9.0.1` (`GHSA-w5hq-g745-h8pq`), and `vitest@2.x` are resolved (`zod@4.6.7`, `@google/genai@3.12.0`, `gaxios@7.3.1` with `uuid` removed, `vitest@5.1.2`, `vite@8.4.6`; `npm audit` and `npm audit --omit=dev` report `0 vulnerabilities`).
+- **Intentionally unverified:** The live Gemini SDK runtime/tool-cycle smoke test on `@google/genai@3.12.0` has not been executed (requires a valid `GEMINI_API_KEY`).
 - Staging deployment, `k6` multi-replica load tests, and Chromium Playwright binary download are pending external/local setup.
+- Running `npm run lint` (`eslint .`) locally *after* `npm run build` reports errors inside generated `*/dist/*` artifacts because `eslint.config.js` ignores `dist/**` instead of `**/dist/**` (CI runs `lint` before `build`).
 
-## Documentation Index
+## 📚 Documentation Index
 
 - **Product & Architecture:** [PRD.md](./PRD.md) · [ARCHITECTURE.md](./ARCHITECTURE.md) · [DESIGN.md](./DESIGN.md) · [IMPLEMENTATION_PLAN.md](./IMPLEMENTATION_PLAN.md) · [AGENTS.md](./AGENTS.md)
-- **Status & Releases:** [PROJECT_STATUS.md](./PROJECT_STATUS.md) · [CHANGELOG.md](./CHANGELOG.md) · [FINAL_RELEASE_AUDIT.md](./docs/FINAL_RELEASE_AUDIT.md) · [GITHUB_READINESS_AUDIT.md](./docs/GITHUB_READINESS_AUDIT.md)
+- **Status & Releases:** [CHANGELOG.md](./CHANGELOG.md) · [FINAL_RELEASE_AUDIT.md](./docs/FINAL_RELEASE_AUDIT.md) · [GITHUB_READINESS_AUDIT.md](./docs/GITHUB_READINESS_AUDIT.md)
 - **Guides:** [API.md](./docs/API.md) · [MCP.md](./docs/MCP.md) · [DATABASE.md](./docs/DATABASE.md) · [ENVIRONMENT_VARIABLES.md](./docs/ENVIRONMENT_VARIABLES.md) · [DESIGN_SYSTEM.md](./docs/DESIGN_SYSTEM.md) · [TESTING_STRATEGY.md](./docs/TESTING_STRATEGY.md) · [EVALUATION.md](./docs/EVALUATION.md)
-- **Operations & Security:** [SECURITY.md](./docs/SECURITY.md) · [OBSERVABILITY.md](./docs/OBSERVABILITY.md) · [ALERTING_RUNBOOK.md](./docs/ALERTING_RUNBOOK.md) · [DEPLOYMENT.md](./docs/DEPLOYMENT.md) · [ROLLBACK_STRATEGY.md](./docs/ROLLBACK_STRATEGY.md) · [DISASTER_RECOVERY.md](./docs/DISASTER_RECOVERY.md) · [PRODUCTION_INFRASTRUCTURE.md](./docs/PRODUCTION_INFRASTRUCTURE.md) · [INFRASTRUCTURE_RECOMMENDATIONS.md](./docs/INFRASTRUCTURE_RECOMMENDATIONS.md) · [PERFORMANCE_BENCHMARK.md](./docs/PERFORMANCE_BENCHMARK.md)
+- **Operations & Security:** [SECURITY.md (policy)](./SECURITY.md) · [docs/SECURITY.md](./docs/SECURITY.md) · [CONTRIBUTING.md](./CONTRIBUTING.md) · [CODE_OF_CONDUCT.md](./CODE_OF_CONDUCT.md) · [OBSERVABILITY.md](./docs/OBSERVABILITY.md) · [ALERTING_RUNBOOK.md](./docs/ALERTING_RUNBOOK.md) · [DEPLOYMENT.md](./docs/DEPLOYMENT.md) · [ROLLBACK_STRATEGY.md](./docs/ROLLBACK_STRATEGY.md) · [DISASTER_RECOVERY.md](./docs/DISASTER_RECOVERY.md) · [PRODUCTION_INFRASTRUCTURE.md](./docs/PRODUCTION_INFRASTRUCTURE.md) · [INFRASTRUCTURE_RECOMMENDATIONS.md](./docs/INFRASTRUCTURE_RECOMMENDATIONS.md) · [PERFORMANCE_BENCHMARK.md](./docs/PERFORMANCE_BENCHMARK.md)
 
 ## License
 
-Private repository — add an explicit license file before public distribution.
+Licensed under the [MIT License](./LICENSE). Copyright (c) 2026 Pankajsingh831.

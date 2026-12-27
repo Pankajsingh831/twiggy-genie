@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased (Post-`0.5.0-rc.1` Audit Remediation — 2026-12-27)
+
+- **Issue #5 — Dependency security remediation:** Resolved all 10 historical `npm audit` findings (4 production, 6 dev) without `--force` or `overrides`: upgraded `zod` (`3.25.76` → `4.6.7`), `@google/genai` (`0.14.1` → `3.12.0`, removing its `zod` dependency), `gaxios` (`6.7.1` → `7.3.1`, removing `uuid@9.0.1` / `GHSA-w5hq-g745-h8pq`), `vitest` (`2.1.9` → `5.1.2`), and `vite` (`5.4.21` → `8.4.6`). Both `npm audit` and `npm audit --omit=dev` now report `0 vulnerabilities`.
+- Updated `package.json` `engines.node` to `^22.12.0 || ^24.0.0 || >=26.0.0` (and README requirements) to match `vitest@5.1.2` and `vite@8.4.6`.
+
 ## 0.5.0-rc.1 — 2026-12-26 (Final Production Readiness & Release Gate)
 
 - Added zero-dependency RESP2 `RedisClient`, `RedisCacheAdapter`, and distributed `incrementWindow()` rate-limit helper (`packages/database/src/redis.ts`).
@@ -8,7 +13,7 @@
 - Verified real production Docker image build (`twiggy-genie:0.5.0-rc.1`, non-root `uid=1000(node)`, no `.env` inside image).
 - Documented critical finding **`EXP-01`** (workspace `"exports"` pointing to `./src/index.ts` breaks bare `node dist/apps/api/src/index.js`).
 - Added reusable Python Playwright E2E script (`scripts/playwright_e2e.py`) and complete [docs/FINAL_RELEASE_AUDIT.md](docs/FINAL_RELEASE_AUDIT.md) with strict honest status codes.
-- Reverified exact dependency versions (`zod@3.25.76`, `@modelcontextprotocol/sdk@1.32.3`, `@google/genai@0.14.1`, `uuid@9.0.1`) and `GHSA-mrhx-c7xc-m3w5` mitigation.
+- *(Historical — subsequently resolved in Unreleased on 2026-12-27)* Recorded dependency versions at audit time (`zod@3.25.76`, `@modelcontextprotocol/sdk@1.32.3`, `@google/genai@0.14.1`, `uuid@9.0.1`) and temporary `GHSA-mrhx-c7xc-m3w5` mitigation.
 
 ## 0.4.0 — 2026-12-26 (Production Readiness Audit Parts 1–12)
 

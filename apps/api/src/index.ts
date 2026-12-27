@@ -1,6 +1,6 @@
 import { resolve } from "node:path";
-import { OrderSimulator, closeSharedPool, getPool, loadEnvFile } from "@twiggy/database";
-import { logEvent } from "@twiggy/shared";
+import { OrderSimulator, RedisClient, closeSharedPool, getPool, loadEnvFile } from "@twiggy/database";
+import { logEvent, parseTrustProxy } from "@twiggy/shared";
 import { createApiApp } from "./app.js";
 
 export const serviceName = "twiggy-api";
@@ -16,9 +16,11 @@ if (isMain) {
   const allowedOrigins = process.env.ALLOWED_ORIGINS
     ? process.env.ALLOWED_ORIGINS.split(",").map((s) => s.trim()).filter(Boolean)
     : undefined;
+  const trustProxy = parseTrustProxy(process.env.TRUST_PROXY);
+  const redis = process.env.REDIS_URL ? new RedisClient({ url: process.env.REDIS_URL }) : null;
 
   const pool = getPool();
-  const app = createApiApp(pool, allowedOrigins);
+  const app = createApiApp(pool, allowedOrigins, { redis, trustProxy });
   const simulator = new OrderSimulator(pool, Number(process.env.SIMULATOR_INTERVAL_MS ?? 20_000));
   if (process.env.ENABLE_ORDER_SIMULATOR !== "false") {
     simulator.start();
